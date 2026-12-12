@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IP Lookup</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --border: #e8e8e8;
+      --border-strong: #d4d4d4;
+      --text: #1a1a1a;
+      --text-dim: #888;
+      --text-mid: #555;
+      --accent: #2563eb;
+      --green: #16a34a;
+      --yellow: #d97706;
+      --red: #dc2626;
+      --sans: 'Inter', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; min-height: 100vh; }
+    .container { max-width: 980px; margin: 0 auto; padding: 48px 24px; }
+    .header { margin-bottom: 24px; }
+    h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 4px; }
+    .subtitle { color: var(--text-dim); font-size: 13px; }
+
+    .mode-toggle { display: inline-flex; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px; margin-bottom: 16px; }
+    .mode-btn { background: transparent; border: none; padding: 6px 14px; font-family: var(--sans); font-size: 13px; font-weight: 500; color: var(--text-dim); cursor: pointer; border-radius: 6px; transition: all 0.15s; }
+    .mode-btn.active { background: var(--text); color: white; }
+
+    .search { display: flex; gap: 8px; margin-bottom: 24px; }
+    #ip-input { flex: 1; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 11px 14px; font-family: var(--mono); font-size: 14px; color: var(--text); outline: none; transition: border-color 0.15s; }
+    #ip-input:focus { border-color: var(--accent); }
+    #ip-input::placeholder { color: var(--text-dim); }
+
+    .multi-input-wrap { margin-bottom: 16px; }
+    #ip-multi-input { width: 100%; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 12px 14px; font-family: var(--mono); font-size: 14px; color: var(--text); outline: none; resize: vertical; min-height: 120px; transition: border-color 0.15s; }
+    #ip-multi-input:focus { border-color: var(--accent); }
+    #ip-multi-input::placeholder { color: var(--text-dim); }
+    .multi-hint { font-size: 12px; color: var(--text-dim); margin-top: 6px; }
+    .multi-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
+
+    .lookup-btn { background: var(--text); color: white; border: none; border-radius: 8px; padding: 10px 20px; font-family: var(--sans); font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.15s; }
+    .lookup-btn:hover { background: #333; }
+    .lookup-btn:disabled { background: var(--text-dim); cursor: not-allowed; }
+
+
+    #error-msg { display: none; background: #fef2f2; border: 1px solid #fecaca; color: var(--red); padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 24px; }
+    #loading { display: none; flex-direction: column; gap: 16px; }
+    .skeleton { background: linear-gradient(90deg, #f0f0f0 0%, #e5e5e5 50%, #f0f0f0 100%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border-radius: 4px; height: 14px; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    .skeleton-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+    #results, #multi-results { display: none; flex-direction: column; gap: 16px; animation: fadeIn 0.25s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    .hero { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .hero-ip { font-family: var(--mono); font-size: 24px; font-weight: 500; letter-spacing: -0.01em; }
+    .hero-location { font-size: 13px; color: var(--text-mid); margin-top: 2px; }
+    .hero-badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+
+    .verdict { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+    .verdict-dot { width: 6px; height: 6px; border-radius: 50%; }
+    .v-clean { background: #f0fdf4; color: var(--green); }
+    .v-clean .verdict-dot { background: var(--green); }
+    .v-low { background: #fffbeb; color: var(--yellow); }
+    .v-low .verdict-dot { background: var(--yellow); }
+    .v-high { background: #fef2f2; color: var(--red); }
+    .v-high .verdict-dot { background: var(--red); }
+    .v-unknown { background: #f5f5f5; color: var(--text-dim); }
+    .v-unknown .verdict-dot { background: var(--text-dim); }
+    .v-vpn { background: #fffbeb; color: var(--yellow); border: 1px solid #fde68a; }
+    .v-vpn .verdict-dot { background: var(--yellow); }
+    .v-tor { background: #fef2f2; color: var(--red); border: 1px solid #fecaca; }
+    .v-tor .verdict-dot { background: var(--red); }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .card-title { padding: 14px 20px; font-size: 12px; font-weight: 600; color: var(--text-mid); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .card-body { padding: 8px 20px 16px; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; gap: 16px; border-bottom: 1px solid var(--border); }
+    .row:last-child { border-bottom: none; }
+    .key { font-size: 13px; color: var(--text-dim); white-space: nowrap; }
+    .val { font-family: var(--mono); font-size: 13px; color: var(--text); text-align: right; word-break: break-word; }
+
+    #map, #multi-map { height: 320px; border-radius: 8px; border: 1px solid var(--border); }
+    #multi-map { height: 380px; }
+
+    .score-card { padding: 20px; }
+    .score-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+    .score-number { font-family: var(--mono); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; }
+    .score-clean { color: var(--green); }
+    .score-low { color: var(--yellow); }
+    .score-high { color: var(--red); }
+    .score-suffix { font-size: 13px; color: var(--text-dim); margin-left: 4px; }
+    .score-bar { height: 4px; background: #f0f0f0; border-radius: 2px; overflow: hidden; margin-bottom: 4px; }
+    .score-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+    .fill-clean { background: var(--green); }
+    .fill-low { background: var(--yellow); }
+    .fill-high { background: var(--red); }
+
+    .empty { text-align: center; padding: 48px 20px; color: var(--text-dim); font-size: 13px; }
+
+    .summary-banner { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+    .summary-banner h2 { font-size: 14px; font-weight: 600; color: var(--text-mid); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+    .summary-row { display: flex; gap: 24px; flex-wrap: wrap; }
+    .summary-stat { flex: 1; min-width: 130px; }
+    .summary-stat .label { font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+    .summary-stat .value { font-family: var(--mono); font-size: 18px; font-weight: 500; }
+    .value-near { color: var(--green); }
+    .value-far { color: var(--red); }
+    .value-medium { color: var(--yellow); }
+
+    .compare-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .compare-table th { text-align: left; padding: 12px 16px; font-size: 11px; font-weight: 600; color: var(--text-mid); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); background: #fafafa; }
+    .compare-table td { padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .compare-table tr:last-child td { border-bottom: none; }
+    .threat-cell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+    .pin-num { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: white; font-family: var(--mono); font-size: 11px; font-weight: 600; margin-right: 8px; }
+    .pin-anchor { background: var(--text); }
+    .ip-cell { font-family: var(--mono); font-weight: 500; white-space: nowrap; }
+    .distance-cell { font-family: var(--mono); font-weight: 500; }
+    .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+
+    .pairs-list { display: flex; flex-direction: column; gap: 4px; }
+    .pair-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); gap: 12px; }
+    .pair-row:last-child { border-bottom: none; }
+    .pair-ips { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 13px; }
+    .arrow { color: var(--text-dim); }
+
+    .failed-row { background: #fef2f2; }
+    .failed-row td { color: var(--red); }
+
+    @media (max-width: 720px) {
+      .container { padding: 24px 16px; }
+      .grid { grid-template-columns: 1fr; }
+      .hero { padding: 18px; }
+      .hero-ip { font-size: 20px; }
+      .compare-table th, .compare-table td { padding: 10px 12px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="header">
+    <h1>IP Lookup</h1>
+    <div class="subtitle">Geolocation and threat intelligence</div>
+  </div>
+
+  <div class="mode-toggle">
+    <button class="mode-btn active" id="mode-single-btn" onclick="setMode('single')">Single IP</button>
+    <button class="mode-btn" id="mode-multi-btn" onclick="setMode('multi')">Compare IPs</button>
+  </div>
+
+  <div id="single-mode">
+    <div class="search">
+      <input id="ip-input" type="text" placeholder="Enter an IP address" autocomplete="off" spellcheck="false" />
+      <button class="lookup-btn" onclick="lookupSingle()">Look up</button>
+    </div>
+  </div>
+
+  <div id="multi-mode" style="display:none;">
+    <div class="multi-input-wrap">
+      <textarea id="ip-multi-input" placeholder="Enter IPs, one per line or comma-separated&#10;Example:&#10;8.8.8.8&#10;1.1.1.1&#10;38.75.137.186"></textarea>
+      <div class="multi-hint">First IP is the anchor (e.g. trader's known IP). Up to 10 IPs at once.</div>
+    </div>
+    <div class="multi-controls">
+      <button class="lookup-btn" onclick="lookupMulti()">Compare</button>
+    </div>
+  </div>
+
+  <div id="error-msg"></div>
+  <div id="empty" class="empty">Enter an IP address above to begin</div>
+
+  <div id="loading">
+    <div class="skeleton-card">
+      <div class="skeleton" style="width: 200px; height: 24px; margin-bottom: 12px;"></div>
+      <div class="skeleton" style="width: 140px;"></div>
+    </div>
+    <div class="grid">
+      <div class="skeleton-card">
+        <div class="skeleton" style="width: 80px; margin-bottom: 16px;"></div>
+        <div class="skeleton" style="width: 100%; margin-bottom: 10px;"></div>
+        <div class="skeleton" style="width: 90%; margin-bottom: 10px;"></div>
+        <div class="skeleton" style="width: 75%;"></div>
+      </div>
+      <div class="skeleton-card">
+        <div class="skeleton" style="width: 80px; margin-bottom: 16px;"></div>
+        <div class="skeleton" style="width: 60px; height: 32px; margin-bottom: 12px;"></div>
+        <div class="skeleton" style="width: 100%; height: 4px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Single results -->
+  <div id="results">
+    <div class="hero">
+      <div>
+        <div class="hero-ip" id="r-ip">—</div>
+        <div class="hero-location" id="r-location">—</div>
+      </div>
+      <div class="hero-badges" id="r-badges"></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">Location</div>
+        <div class="card-body">
+          <div class="row"><span class="key">Country</span><span class="val" id="r-country">—</span></div>
+          <div class="row"><span class="key">Region</span><span class="val" id="r-region">—</span></div>
+          <div class="row"><span class="key">City</span><span class="val" id="r-city">—</span></div>
+          <div class="row"><span class="key">Postal</span><span class="val" id="r-postal">—</span></div>
+          <div class="row"><span class="key">Timezone</span><span class="val" id="r-timezone">—</span></div>
+          <div class="row"><span class="key">Coordinates</span><span class="val" id="r-coords">—</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Network</div>
+        <div class="card-body">
+          <div class="row"><span class="key">Hostname</span><span class="val" id="r-hostname">—</span></div>
+          <div class="row"><span class="key">ISP</span><span class="val" id="r-org">—</span></div>
+          <div class="row"><span class="key">ASN</span><span class="val" id="r-asn">—</span></div>
+          <div class="row"><span class="key">Usage type</span><span class="val" id="r-usage">—</span></div>
+          <div class="row"><span class="key">Domain</span><span class="val" id="r-domain">—</span></div>
+          <div class="row"><span class="key">Tor exit node</span><span class="val" id="r-tor">—</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Threat assessment</span>
+      </div>
+      <div class="card-body score-card">
+        <div class="score-top">
+          <div>
+            <span class="score-number" id="r-score">—</span><span class="score-suffix">/100 confidence</span>
+          </div>
+          <div id="r-reports-summary" class="key">—</div>
+        </div>
+        <div class="score-bar">
+          <div class="score-fill" id="r-score-bar" style="width:0%"></div>
+        </div>
+        <div class="row" style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px;">
+          <span class="key">Total reports</span>
+          <span class="val" id="r-reports">—</span>
+        </div>
+        <div class="row">
+          <span class="key">Last reported</span>
+          <span class="val" id="r-last-reported">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="map"></div>
+  </div>
+
+  <!-- Multi results -->
+  <div id="multi-results">
+
+    <div class="summary-banner">
+      <h2>Comparison Summary</h2>
+      <div class="summary-row">
+        <div class="summary-stat">
+          <div class="label">IPs analyzed</div>
+          <div class="value" id="m-count">—</div>
+        </div>
+        <div class="summary-stat">
+          <div class="label">Max distance</div>
+          <div class="value" id="m-max-distance">—</div>
+        </div>
+        <div class="summary-stat">
+          <div class="label">Closest pair</div>
+          <div class="value" id="m-min-distance" style="font-size: 14px;">—</div>
+        </div>
+        <div class="summary-stat">
+          <div class="label">Flagged IPs</div>
+          <div class="value" id="m-flagged">—</div>
+        </div>
+        <div class="summary-stat">
+          <div class="label">VPN/Proxy</div>
+          <div class="value" id="m-vpn">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="multi-map"></div>
+
+    <div class="card">
+      <div class="card-title">IP Details</div>
+      <div class="table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>IP</th>
+              <th>Location</th>
+              <th>ISP</th>
+              <th>Distance from anchor</th>
+              <th>Threat</th>
+            </tr>
+          </thead>
+          <tbody id="m-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" id="m-pairs-card" style="display:none;">
+      <div class="card-title">Pairwise Distances</div>
+      <div class="card-body">
+        <div class="pairs-list" id="m-pairs-list"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  let map = null, marker = null, multiMap = null, multiMarkers = [], routeLine = null, currentMode = 'single';
+  let lastSingleResult = null;
+  let lastMultiResults = null;
+
+  const PIN_COLORS = ['#1a1a1a', '#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#65a30d', '#7c2d12'];
+
+  // Known VPN/proxy ISP keywords (lowercase substrings)
+  const VPN_ISP_KEYWORDS = [
+    'm247', 'datacamp', 'dataweb', 'datapacket', 'nordvpn', 'expressvpn', 'mullvad',
+    'protonvpn', 'private internet access', 'pia ', 'ipvanish', 'surfshark', 'cyberghost',
+    'purevpn', 'vyprvpn', 'windscribe', 'hidemyass', 'tunnelbear', 'hotspot shield',
+    'zenmate', 'opera vpn', 'cdnetworks', 'leaseweb', 'choopa', 'vultr', 'digitalocean',
+    'amazon aws', 'amazon.com', 'amazon technologies', 'google cloud', 'google llc',
+    'microsoft azure', 'microsoft corporation', 'linode', 'ovh', 'hetzner', 'contabo',
+    'serverius', 'datawagon', 'quadranet', 'psychz', 'cogent communications', 'cloudvider',
+    'gcorelabs', 'g-core', 'krypt technologies', 'frantech', 'buyvm', 'hostroyale',
+    'colocrossing', 'limestone networks', 'as-choopa', 'tor exit', 'tor relay'
+  ];
+
+  const DATACENTER_USAGE_TYPES = ['Data Center/Web Hosting/Transit', 'Reserved'];
+
+  function setMode(mode) {
+    currentMode = mode;
+    document.getElementById('mode-single-btn').classList.toggle('active', mode === 'single');
+    document.getElementById('mode-multi-btn').classList.toggle('active', mode === 'multi');
+    document.getElementById('single-mode').style.display = mode === 'single' ? 'block' : 'none';
+    document.getElementById('multi-mode').style.display = mode === 'multi' ? 'block' : 'none';
+    hideError();
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('multi-results').style.display = 'none';
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('empty').style.display = 'block';
+    document.getElementById('empty').textContent = mode === 'single' ? 'Enter an IP address above to begin' : 'Enter multiple IPs above to compare them';
+  }
+
+  document.getElementById('ip-input').addEventListener('keydown', e => { if (e.key === 'Enter') lookupSingle(); });
+  document.getElementById('ip-multi-input').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) lookupMulti(); });
+
+  function showError(msg) { const el = document.getElementById('error-msg'); el.textContent = msg; el.style.display = 'block'; }
+  function hideError() { document.getElementById('error-msg').style.display = 'none'; }
+  function setLoading(on) {
+    document.getElementById('loading').style.display = on ? 'flex' : 'none';
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('multi-results').style.display = 'none';
+    document.getElementById('empty').style.display = 'none';
+  }
+  function set(id, val) {
+    const el = document.getElementById(id);
+    if (val === 0 || val === false) el.textContent = String(val);
+    else el.textContent = val || '—';
+  }
+
+  function haversineMiles(lat1, lon1, lat2, lon2) {
+    const R = 3958.8, toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat/2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
+  function formatDistance(miles) {
+    if (miles < 1) return `${(miles * 5280).toFixed(0)} ft`;
+    if (miles < 10) return `${miles.toFixed(2)} mi`;
+    if (miles < 100) return `${miles.toFixed(1)} mi`;
+    return `${Math.round(miles).toLocaleString()} mi`;
+  }
+  function distanceColor(miles) {
+    if (miles < 25) return 'value-near';
+    if (miles < 250) return 'value-medium';
+    return 'value-far';
+  }
+
+  // VPN/Proxy detection — returns { isVpn, reasons[] }
+  function detectVPN(geo, abuse) {
+    const reasons = [];
+    let isVpn = false;
+
+    const isp = (geo?.org || abuse?.isp || '').toLowerCase();
+    if (isp) {
+      for (const kw of VPN_ISP_KEYWORDS) {
+        if (isp.includes(kw)) {
+          reasons.push(`ISP matches known VPN/datacenter (${kw})`);
+          isVpn = true;
+          break;
+        }
+      }
+    }
+
+    if (abuse && DATACENTER_USAGE_TYPES.includes(abuse.usageType)) {
+      reasons.push(`Datacenter/hosting IP (${abuse.usageType})`);
+      isVpn = true;
+    }
+
+    return { isVpn, reasons };
+  }
+
+  function isTor(abuse) { return abuse?.isTor === true; }
+
+  async function fetchJSON(url) {
+    const res = await fetch(url);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+    return body;
+  }
+  async function lookupOne(ip) {
+    const [geoResult, abuseResult] = await Promise.allSettled([
+      fetchJSON(`/api/geo?ip=${encodeURIComponent(ip)}`),
+      fetchJSON(`/api/abuse?ip=${encodeURIComponent(ip)}`)
+    ]);
+    return {
+      ip,
+      geo: geoResult.status === 'fulfilled' ? geoResult.value : null,
+      geoError: geoResult.status === 'rejected' ? geoResult.reason.message : null,
+      abuse: abuseResult.status === 'fulfilled' ? abuseResult.value : null
+    };
+  }
+
+  function normalizeGeo(result) {
+    if (!result.geo) return null;
+    const { source, data: d } = result.geo;
+    if (source === 'freeipapi') return {
+      ip: d.ipAddress, country: d.countryName || '', countryCode: d.countryCode || '',
+      region: d.regionName || '', city: d.cityName || '', postal: d.zipCode || '',
+      timezone: d.timeZone || '', lat: d.latitude, lon: d.longitude,
+      hostname: '', asn: '', org: ''
+    };
+    if (source === 'ipwhois') return {
+      ip: d.ip, country: d.country || '', countryCode: d.country_code || '',
+      region: d.region || '', city: d.city || '', postal: d.postal || '',
+      timezone: d.timezone?.id || '', lat: d.latitude, lon: d.longitude,
+      hostname: '', asn: d.connection?.asn ? 'AS' + d.connection.asn : '',
+      org: d.connection?.org || d.connection?.isp || ''
+    };
+    return {
+      ip: d.ip, country: d.country || '', countryCode: d.country_code || '',
+      region: '', city: '', postal: '', timezone: '',
+      lat: null, lon: null, hostname: d.hostname || '',
+      asn: d.asn || '', org: d.as_name || ''
+    };
+  }
+
+  // ═══════════════════════════ SINGLE IP MODE ═══════════════════════════
+  async function lookupSingle() {
+    const ip = document.getElementById('ip-input').value.trim();
+    if (!ip) { showError('Please enter an IP address.'); return; }
+    hideError();
+    setLoading(true);
+    try {
+      const result = await lookupOne(ip);
+      setLoading(false);
+      if (!result.geo) { showError('Could not fetch geolocation data: ' + (result.geoError || 'unknown error')); return; }
+      lastSingleResult = result;
+      renderSingleGeo(result.geo);
+      if (result.abuse) renderSingleAbuse(result.abuse, result.geo);
+      else renderSingleAbuseUnavailable();
+      document.getElementById('results').style.display = 'flex';
+      document.getElementById('empty').style.display = 'none';
+    } catch (err) {
+      setLoading(false);
+      showError(err.message);
+    }
+  }
+
+  function renderSingleGeo(geoResult) {
+    const g = normalizeGeo({ geo: geoResult });
+    if (!g) return;
+    set('r-ip', g.ip);
+    const locParts = [g.city, g.region, g.country].filter(Boolean);
+    set('r-location', locParts.length ? locParts.join(', ') : 'Location unknown');
+    set('r-country', g.countryCode ? `${g.country} (${g.countryCode})` : g.country);
+    set('r-region', g.region || 'Unavailable');
+    set('r-city', g.city || 'Unavailable');
+    set('r-postal', g.postal || 'Unavailable');
+    set('r-timezone', g.timezone || 'Unavailable');
+    if (g.lat != null && g.lon != null) {
+      set('r-coords', `${Number(g.lat).toFixed(4)}, ${Number(g.lon).toFixed(4)}`);
+      updateSingleMap(parseFloat(g.lat), parseFloat(g.lon), g.city || g.ip);
+      document.getElementById('map').style.display = 'block';
+    } else {
+      set('r-coords', '—');
+      document.getElementById('map').style.display = 'none';
+    }
+    set('r-hostname', g.hostname || 'No hostname');
+    set('r-org', g.org || '—');
+    set('r-asn', g.asn || '—');
+  }
+
+  function renderSingleAbuse(d, geoResult) {
+    const score = d.abuseConfidenceScore ?? 0;
+    set('r-score', score);
+    const bar = document.getElementById('r-score-bar');
+    const scoreEl = document.getElementById('r-score');
+    const badges = document.getElementById('r-badges');
+    bar.style.width = score + '%';
+
+    let threatBadge = '';
+    if (score === 0) {
+      bar.className = 'score-fill fill-clean';
+      scoreEl.className = 'score-number score-clean';
+      threatBadge = '<span class="verdict v-clean"><span class="verdict-dot"></span>Clean</span>';
+    } else if (score < 50) {
+      bar.className = 'score-fill fill-low';
+      scoreEl.className = 'score-number score-low';
+      threatBadge = '<span class="verdict v-low"><span class="verdict-dot"></span>Suspicious</span>';
+    } else {
+      bar.className = 'score-fill fill-high';
+      scoreEl.className = 'score-number score-high';
+      threatBadge = '<span class="verdict v-high"><span class="verdict-dot"></span>High risk</span>';
+    }
+
+    // Build VPN/Tor badges
+    const g = normalizeGeo({ geo: geoResult });
+    const vpn = detectVPN(g, d);
+    let extraBadges = '';
+    if (isTor(d)) extraBadges += '<span class="verdict v-tor"><span class="verdict-dot"></span>Tor exit</span>';
+    else if (vpn.isVpn) extraBadges += '<span class="verdict v-vpn"><span class="verdict-dot"></span>VPN/Proxy</span>';
+    badges.innerHTML = extraBadges + threatBadge;
+
+    const reports = d.totalReports ?? 0;
+    set('r-reports', reports);
+    set('r-reports-summary', reports > 0 ? `${reports} report${reports === 1 ? '' : 's'} in 90 days` : 'No reports in 90 days');
+    set('r-last-reported', d.lastReportedAt ? new Date(d.lastReportedAt).toLocaleDateString() : 'Never');
+    set('r-usage', d.usageType || '—');
+    set('r-domain', d.domain || '—');
+    set('r-tor', d.isTor ? 'Yes' : 'No');
+
+    const orgEl = document.getElementById('r-org');
+    if ((orgEl.textContent === '—' || orgEl.textContent === '') && d.isp) orgEl.textContent = d.isp;
+    const hostEl = document.getElementById('r-hostname');
+    if ((hostEl.textContent === 'No hostname' || hostEl.textContent === '—') && Array.isArray(d.hostnames) && d.hostnames.length) {
+      hostEl.textContent = d.hostnames[0];
+    }
+  }
+
+  function renderSingleAbuseUnavailable() {
+    set('r-score', '—');
+    document.getElementById('r-score').className = 'score-number';
+    document.getElementById('r-badges').innerHTML = '<span class="verdict v-unknown"><span class="verdict-dot"></span>Unknown</span>';
+    set('r-reports', '—'); set('r-reports-summary', 'Data unavailable');
+    set('r-last-reported', '—'); set('r-usage', '—'); set('r-domain', '—'); set('r-tor', '—');
+  }
+
+  function escapeHTML(value) {
+    const element = document.createElement('span');
+    element.textContent = String(value);
+    return element.innerHTML;
+  }
+
+  function updateSingleMap(lat, lon, label) {
+    if (!map) {
+      map = L.map('map', { zoomControl: true }).setView([lat, lon], 10);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 18 }).addTo(map);
+    } else {
+      map.setView([lat, lon], 10);
+      if (marker) map.removeLayer(marker);
+    }
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="width:12px;height:12px;background:#2563eb;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,0.1), 0 2px 6px rgba(37,99,235,0.4);"></div>`,
+      iconSize: [12, 12], iconAnchor: [6, 6]
+    });
+    marker = L.marker([lat, lon], { icon }).addTo(map).bindPopup(`<b>${escapeHTML(label)}</b>`);
+    setTimeout(() => map.invalidateSize(), 100);
+  }
+
+
+  // ═══════════════════════════ MULTI IP MODE ═══════════════════════════
+  function parseMultiInput(raw) {
+    return raw.split(/[\s,]+/).map(s => s.trim()).filter(Boolean).filter((ip, i, arr) => arr.indexOf(ip) === i);
+  }
+
+  async function lookupMulti() {
+    const raw = document.getElementById('ip-multi-input').value.trim();
+    if (!raw) { showError('Please enter at least two IP addresses.'); return; }
+    const ips = parseMultiInput(raw);
+    if (ips.length < 2) { showError('Please enter at least 2 IPs to compare.'); return; }
+    if (ips.length > 10) { showError('Please enter no more than 10 IPs at a time.'); return; }
+    hideError();
+    setLoading(true);
+    try {
+      const results = await Promise.all(ips.map(ip => lookupOne(ip)));
+      setLoading(false);
+      lastMultiResults = results;
+      renderMultiResults(results);
+      document.getElementById('multi-results').style.display = 'flex';
+      document.getElementById('empty').style.display = 'none';
+    } catch (err) {
+      setLoading(false);
+      showError(err.message);
+    }
+  }
+
+  function renderMultiResults(results) {
+    const normalized = results.map((r, i) => ({
+      idx: i, ip: r.ip, geo: normalizeGeo(r), abuse: r.abuse, geoError: r.geoError
+    }));
+    const anchor = normalized[0];
+    const successful = normalized.filter(n => n.geo && n.geo.lat != null && n.geo.lon != null);
+
+    if (anchor.geo && anchor.geo.lat != null) {
+      normalized.forEach(n => {
+        if (n.geo && n.geo.lat != null && n.idx !== anchor.idx) {
+          n.distanceFromAnchor = haversineMiles(anchor.geo.lat, anchor.geo.lon, n.geo.lat, n.geo.lon);
+        }
+      });
+    }
+
+    set('m-count', `${results.length}`);
+
+    let allDistances = [];
+    for (let i = 0; i < successful.length; i++) {
+      for (let j = i + 1; j < successful.length; j++) {
+        const d = haversineMiles(successful[i].geo.lat, successful[i].geo.lon, successful[j].geo.lat, successful[j].geo.lon);
+        allDistances.push({ a: successful[i], b: successful[j], distance: d });
+      }
+    }
+
+    if (allDistances.length > 0) {
+      const maxPair = allDistances.reduce((m, p) => p.distance > m.distance ? p : m);
+      const minPair = allDistances.reduce((m, p) => p.distance < m.distance ? p : m);
+      const maxEl = document.getElementById('m-max-distance');
+      maxEl.textContent = formatDistance(maxPair.distance);
+      maxEl.className = 'value ' + distanceColor(maxPair.distance);
+      const minEl = document.getElementById('m-min-distance');
+      minEl.textContent = formatDistance(minPair.distance);
+      minEl.className = 'value ' + distanceColor(minPair.distance);
+    } else {
+      set('m-max-distance', '—'); set('m-min-distance', '—');
+    }
+
+    const flagged = normalized.filter(n => n.abuse && (n.abuse.abuseConfidenceScore ?? 0) > 0).length;
+    const flaggedEl = document.getElementById('m-flagged');
+    flaggedEl.textContent = `${flagged} / ${results.length}`;
+    flaggedEl.className = 'value ' + (flagged > 0 ? 'value-far' : 'value-near');
+
+    const vpnCount = normalized.filter(n => {
+      const v = detectVPN(n.geo, n.abuse);
+      return v.isVpn || isTor(n.abuse);
+    }).length;
+    const vpnEl = document.getElementById('m-vpn');
+    vpnEl.textContent = `${vpnCount} / ${results.length}`;
+    vpnEl.className = 'value ' + (vpnCount > 0 ? 'value-far' : 'value-near');
+
+    // Build table
+    const tbody = document.getElementById('m-table-body');
+    tbody.innerHTML = '';
+    normalized.forEach((n, i) => {
+      const tr = document.createElement('tr');
+      if (!n.geo) {
+        tr.className = 'failed-row';
+        tr.innerHTML = `
+          <td><span class="pin-num ${i === 0 ? 'pin-anchor' : ''}" style="background:${i === 0 ? '#1a1a1a' : PIN_COLORS[i % PIN_COLORS.length]}">${i + 1}</span></td>
+          <td class="ip-cell">${escapeHTML(n.ip)}</td>
+          <td colspan="4">Lookup failed: ${escapeHTML(n.geoError || 'unknown error')}</td>`;
+      } else {
+        const loc = [n.geo.city, n.geo.region, n.geo.country].filter(Boolean).join(', ') || 'Unknown';
+        const isp = n.geo.org || (n.abuse?.isp) || '—';
+        const dist = i === 0 ? '— (anchor)' : (n.distanceFromAnchor != null ? formatDistance(n.distanceFromAnchor) : 'N/A');
+        const distClass = i === 0 ? '' : (n.distanceFromAnchor != null ? distanceColor(n.distanceFromAnchor) : '');
+        const threatHtml = n.abuse ? buildThreatCell(n.geo, n.abuse) : '<span class="verdict v-unknown"><span class="verdict-dot"></span>Unknown</span>';
+        tr.innerHTML = `
+          <td><span class="pin-num ${i === 0 ? 'pin-anchor' : ''}" style="background:${i === 0 ? '#1a1a1a' : PIN_COLORS[i % PIN_COLORS.length]}">${i + 1}</span></td>
+          <td class="ip-cell">${escapeHTML(n.ip)}${i === 0 ? '<br><span style="font-size:11px;color:#888;font-weight:400">anchor</span>' : ''}</td>
+          <td>${escapeHTML(loc)}</td>
+          <td>${escapeHTML(isp)}</td>
+          <td class="distance-cell ${distClass}">${dist}</td>
+          <td><div class="threat-cell">${threatHtml}</div></td>`;
+      }
+      tbody.appendChild(tr);
+    });
+
+    const pairsCard = document.getElementById('m-pairs-card');
+    if (allDistances.length > 1) {
+      pairsCard.style.display = 'block';
+      const pairsList = document.getElementById('m-pairs-list');
+      pairsList.innerHTML = '';
+      allDistances.sort((a, b) => a.distance - b.distance);
+      allDistances.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'pair-row';
+        row.innerHTML = `
+          <div class="pair-ips">
+            <span class="pin-num" style="background:${p.a.idx === 0 ? '#1a1a1a' : PIN_COLORS[p.a.idx % PIN_COLORS.length]}">${p.a.idx + 1}</span>
+            <span>${escapeHTML(p.a.ip)}</span>
+            <span class="arrow">↔</span>
+            <span class="pin-num" style="background:${p.b.idx === 0 ? '#1a1a1a' : PIN_COLORS[p.b.idx % PIN_COLORS.length]}">${p.b.idx + 1}</span>
+            <span>${escapeHTML(p.b.ip)}</span>
+          </div>
+          <div class="distance-cell ${distanceColor(p.distance)}">${formatDistance(p.distance)}</div>`;
+        pairsList.appendChild(row);
+      });
+    } else { pairsCard.style.display = 'none'; }
+
+    renderMultiMap(normalized);
+  }
+
+  function buildThreatCell(geo, abuse) {
+    const score = Number(abuse.abuseConfidenceScore) || 0;
+    const reports = Number(abuse.totalReports) || 0;
+    const vpn = detectVPN(geo, abuse);
+    const tor = isTor(abuse);
+
+    let main;
+    if (score === 0) main = `<span class="verdict v-clean"><span class="verdict-dot"></span>Clean</span>`;
+    else if (score < 50) main = `<span class="verdict v-low"><span class="verdict-dot"></span>${score} (${reports} reports)</span>`;
+    else main = `<span class="verdict v-high"><span class="verdict-dot"></span>${score} (${reports} reports)</span>`;
+
+    let extra = '';
+    if (tor) extra = `<span class="verdict v-tor"><span class="verdict-dot"></span>Tor exit</span>`;
+    else if (vpn.isVpn) extra = `<span class="verdict v-vpn"><span class="verdict-dot"></span>VPN/Proxy</span>`;
+
+    return main + (extra ? extra : '');
+  }
+
+  function renderMultiMap(normalized) {
+    const mapEl = document.getElementById('multi-map');
+    mapEl.style.display = 'block';
+    if (multiMap) {
+      multiMarkers.forEach(m => multiMap.removeLayer(m));
+      multiMarkers = [];
+      if (routeLine) multiMap.removeLayer(routeLine);
+      routeLine = null;
+    }
+    const validPoints = normalized.filter(n => n.geo && n.geo.lat != null);
+    if (validPoints.length === 0) return;
+    if (!multiMap) {
+      multiMap = L.map('multi-map', { zoomControl: true });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 18 }).addTo(multiMap);
+    }
+    const latlngs = [];
+    validPoints.forEach(n => {
+      const color = n.idx === 0 ? '#1a1a1a' : PIN_COLORS[n.idx % PIN_COLORS.length];
+      const number = n.idx + 1;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="width:28px;height:28px;background:${color};border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,0.2), 0 2px 8px rgba(0,0,0,0.25);display:flex;align-items:center;justify-content:center;color:#fff;font-family:monospace;font-size:13px;font-weight:600;">${number}</div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14]
+      });
+      const location = [n.geo.city, n.geo.country].filter(Boolean).join(', ') || 'Unknown';
+      const popupContent = `<b>#${number}: ${escapeHTML(n.ip)}</b><br>${escapeHTML(location)}${n.idx === 0 ? '<br><i>anchor</i>' : ''}`;
+      const m = L.marker([n.geo.lat, n.geo.lon], { icon }).addTo(multiMap).bindPopup(popupContent);
+      multiMarkers.push(m);
+      latlngs.push([n.geo.lat, n.geo.lon]);
+    });
+    if (validPoints.length > 1 && validPoints[0].idx === 0) {
+      const anchorLatLng = [validPoints[0].geo.lat, validPoints[0].geo.lon];
+      const lines = validPoints.slice(1).map(n => [anchorLatLng, [n.geo.lat, n.geo.lon]]);
+      routeLine = L.polyline(lines, { color: '#888', weight: 1.5, opacity: 0.6, dashArray: '6, 6' }).addTo(multiMap);
+    }
+    if (latlngs.length === 1) multiMap.setView(latlngs[0], 10);
+    else multiMap.fitBounds(L.latLngBounds(latlngs), { padding: [40, 40], maxZoom: 12 });
+    setTimeout(() => multiMap.invalidateSize(), 100);
+  }
+</script>
+</body>
+</html>
